@@ -80,6 +80,10 @@ extern "C" uint32_t mainThreadStack[];
 #ifdef HAVE_PTHREAD_H
 #include <pthread.h>
 #endif
+#include <locale.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 
 #ifdef EMCC_BIND
 #include <emscripten/bind.h>  
@@ -393,6 +397,34 @@ namespace giac {
 #ifdef HAVE_LIBPTHREAD
   pthread_mutex_t mpfr_mutex = PTHREAD_MUTEX_INITIALIZER;
   pthread_mutex_t locale_mutex = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+#if !defined __MINGW_H && !defined NSPIRE && !defined FXCG
+  // strtod in the POSIX locale (a decimal point) whatever the process's
+  // locale is.  Where the C library has strtod_l, the process's locale is
+  // not touched: setlocale is global, another thread may use it meanwhile.
+  // Otherwise LC_NUMERIC is set for the call and put back by a copy of its
+  // name, since the next setlocale frees the one setlocale(...,NULL) gave.
+  static double strtod_posix(const char * s,char ** endchar){
+#if defined __GLIBC__ || defined __APPLE__ || defined __FreeBSD__
+    static locale_t posix=newlocale(LC_NUMERIC_MASK,"POSIX",(locale_t)0);
+    if (posix)
+      return strtod_l(s,endchar,posix);
+#endif
+#ifdef HAVE_LIBPTHREAD
+    if (pthread_mutex_trylock(&locale_mutex))
+      return strtod(s,endchar);
+#endif
+    const char * cur=setlocale(LC_NUMERIC,(char const *)NULL);
+    std::string lc(cur?cur:"C");
+    setlocale(LC_NUMERIC,"POSIX");
+    double d=strtod(s,endchar);
+    setlocale(LC_NUMERIC,lc.c_str());
+#ifdef HAVE_LIBPTHREAD
+    pthread_mutex_unlock(&locale_mutex);
+#endif
+    return d;
+  }
 #endif
 
   void sprintfdouble(char * ch,const char * format,double d){
@@ -12573,23 +12605,7 @@ namespace giac {
       d=strtod(s,&endchar);
 #endif // NSPIRE
 #else // NSPIRE || FXCG
-#if !defined __MINGW_H && defined HAVE_LIBPTHREAD
-      int locked=pthread_mutex_trylock(&locale_mutex);
-      if (!locked){
-	char * lc=setlocale(LC_NUMERIC,(char *)NULL);
-	setlocale(LC_NUMERIC,"POSIX");
-	d=strtod(s,&endchar);
-	setlocale(LC_NUMERIC,lc);
-	pthread_mutex_unlock(&locale_mutex);
-      }
-      else
-	d=strtod(s,&endchar);	
-#else
-      char * lc=setlocale(LC_NUMERIC,(char const *)NULL);
-      setlocale(LC_NUMERIC,"POSIX");
-      d=strtod(s,&endchar);
-      setlocale(LC_NUMERIC,lc);
-#endif // PTHREAD
+      d=strtod_posix(s,&endchar);
 #endif // NSPIRE
       if (*endchar){
 #ifdef BCD
