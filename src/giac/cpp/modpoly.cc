@@ -5567,7 +5567,7 @@ namespace giac {
       }
       int bi=b[i];
       if (bi==0) return false;
-      invmod(bi,p);
+      bi=invmod(bi,p);
       bi += (bi>>31)&p;
       res[i]=(longlong(a[i])*bi)%p;
     }
@@ -8764,7 +8764,7 @@ namespace giac {
 #if 1
     if (!p1.empty() && !p2.empty() &&
 	(!env || !env->moduloon)){
-      bool p1mod=p1.front().type==_MOD,p2mod=p1.front().type==_MOD;
+      bool p1mod=p1.front().type==_MOD,p2mod=p2.front().type==_MOD;
       if (p1mod || p2mod){
 	environment e;
 	e.modulo=*((p1mod?p1:p2).front()._MODptr+1);
